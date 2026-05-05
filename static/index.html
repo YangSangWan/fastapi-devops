@@ -2,31 +2,325 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
-    <title>GIS Map</title>
+    <title>서울 핫플 지도</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
     <style>
-        body { margin: 0; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Malgun Gothic', sans-serif; }
         #map { height: 100vh; width: 100%; }
+
+        /* 리스트 패널 */
+        #panel {
+            position: absolute;
+            bottom: 30px;
+            left: 10px;
+            z-index: 1000;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            width: 280px;
+            max-height: 40vh;
+            overflow-y: auto;
+        }
+
+        #panel-header {
+            padding: 12px 16px;
+            font-weight: bold;
+            font-size: 14px;
+            border-bottom: 1px solid #eee;
+            background: #2c3e50;
+            color: white;
+            border-radius: 8px 8px 0 0;
+            position: sticky;
+            top: 0;
+        }
+
+        .hotspot-item {
+            padding: 10px 16px;
+            border-bottom: 1px solid #f0f0f0;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .hotspot-item:last-child { border-bottom: none; }
+
+        .hotspot-info { flex: 1; overflow: hidden; }
+
+        .hotspot-name {
+            font-weight: bold;
+            font-size: 13px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .hotspot-desc {
+            font-size: 11px;
+            color: #888;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .btn-icon {
+            border: none;
+            background: none;
+            cursor: pointer;
+            padding: 4px;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+
+        .btn-edit:hover { background: #f0f0f0; }
+        .btn-delete:hover { background: #ffe0e0; }
+
+        #empty-msg {
+            padding: 20px;
+            text-align: center;
+            color: #aaa;
+            font-size: 12px;
+        }
+
+        /* 모달 */
+        #modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.4);
+            z-index: 2000;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #modal-overlay.active { display: flex; }
+
+        #modal {
+            background: white;
+            border-radius: 12px;
+            padding: 24px;
+            width: 320px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+        }
+
+        #modal h3 { margin-bottom: 16px; font-size: 16px; color: #2c3e50; }
+
+        .form-group { margin-bottom: 14px; }
+
+        .form-group label {
+            display: block;
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 4px;
+        }
+
+        .form-group input, .form-group textarea {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 14px;
+            outline: none;
+            font-family: inherit;
+        }
+
+        .form-group input:focus, .form-group textarea:focus { border-color: #2c3e50; }
+        .form-group textarea { resize: none; height: 70px; }
+
+        .modal-buttons {
+            display: flex;
+            gap: 8px;
+            justify-content: flex-end;
+            margin-top: 16px;
+        }
+
+        .btn {
+            padding: 8px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-family: inherit;
+        }
+
+        .btn-cancel { background: #f0f0f0; color: #666; }
+        .btn-submit { background: #2c3e50; color: white; }
+        .btn-cancel:hover { background: #e0e0e0; }
+        .btn-submit:hover { background: #34495e; }
     </style>
 </head>
 <body>
     <div id="map"></div>
 
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script>
-        // 서울 중심으로 지도 초기화
-        const map = L.map('map').setView([37.5665, 126.9780], 13);
+    <!-- 리스트 패널 -->
+    <div id="panel">
+        <div id="panel-header">📍 내 관심 상권 목록</div>
+        <div id="hotspot-list">
+            <div id="empty-msg">등록된 상권이 없습니다</div>
+        </div>
+    </div>
 
-        // OpenStreetMap 타일 레이어 추가
+    <!-- 등록/수정 모달 -->
+    <div id="modal-overlay">
+        <div id="modal">
+            <h3 id="modal-title">상권 등록</h3>
+            <div class="form-group">
+                <label>이름</label>
+                <input type="text" id="input-name" placeholder="예) 강남역 상권" />
+            </div>
+            <div class="form-group">
+                <label>설명</label>
+                <textarea id="input-desc" placeholder="간단한 설명을 입력하세요"></textarea>
+            </div>
+            <div class="modal-buttons">
+                <button class="btn btn-cancel" onclick="closeModal()">취소</button>
+                <button class="btn btn-submit" id="submit-btn" onclick="submitHotspot()">등록</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+    <script>
+        const map = L.map('map').setView([37.5665, 126.9780], 12);
+
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '© OpenStreetMap contributors'
         }).addTo(map);
 
-        // 서울 시청 마커 추가
-        L.marker([37.5665, 126.9780])
-            .addTo(map)
-            .bindPopup('서울 시청')
-            .openPopup();
+        const drawnItems = new L.FeatureGroup();
+        map.addLayer(drawnItems);
+
+        // Leaflet.draw 툴바 (폴리곤만)
+        const drawControl = new L.Control.Draw({
+            draw: {
+                polygon: { shapeOptions: { color: '#2c3e50', fillOpacity: 0.2 } },
+                polyline: false,
+                rectangle: false,
+                circle: false,
+                marker: false,
+                circlemarker: false
+            },
+            edit: false
+        });
+        map.addControl(drawControl);
+
+        let tempLayer = null;
+        let editingId = null;
+
+        // 폴리곤 그리기 완료
+        map.on(L.Draw.Event.CREATED, (e) => {
+            tempLayer = e.layer;
+            openModal('create');
+        });
+
+        function openModal(mode, id = null, name = '', desc = '') {
+            editingId = id;
+            document.getElementById('modal-title').textContent = mode === 'create' ? '상권 등록' : '상권 수정';
+            document.getElementById('input-name').value = name;
+            document.getElementById('input-desc').value = desc;
+            document.getElementById('submit-btn').textContent = mode === 'create' ? '등록' : '수정';
+            document.getElementById('modal-overlay').classList.add('active');
+            document.getElementById('input-name').focus();
+        }
+
+        function closeModal() {
+            document.getElementById('modal-overlay').classList.remove('active');
+            tempLayer = null;
+            editingId = null;
+        }
+
+        async function submitHotspot() {
+            const name = document.getElementById('input-name').value.trim();
+            const desc = document.getElementById('input-desc').value.trim();
+
+            if (!name) {
+                alert('이름을 입력해주세요!');
+                return;
+            }
+
+            if (editingId) {
+                await fetch(`/api/hotspots/${editingId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, description: desc })
+                });
+            } else {
+                const latlngs = tempLayer.getLatLngs()[0];
+                // Leaflet은 [lat, lng], GeoJSON은 [lng, lat] 순서
+                const coordinates = latlngs.map(p => [p.lng, p.lat]);
+                coordinates.push(coordinates[0]); // 폴리곤 닫기
+
+                await fetch('/api/hotspots', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, description: desc, coordinates })
+                });
+            }
+
+            closeModal();
+            loadHotspots();
+        }
+
+        async function loadHotspots() {
+            const res = await fetch('/api/hotspots');
+            const hotspots = await res.json();
+
+            drawnItems.clearLayers();
+            const list = document.getElementById('hotspot-list');
+
+            if (hotspots.length === 0) {
+                list.innerHTML = '<div id="empty-msg">등록된 상권이 없습니다</div>';
+                return;
+            }
+
+            list.innerHTML = '';
+
+            hotspots.forEach(h => {
+                // GeoJSON [lng, lat] → Leaflet [lat, lng]
+                const latlngs = h.coordinates.map(([lng, lat]) => [lat, lng]);
+                const polygon = L.polygon(latlngs, { color: '#2c3e50', fillOpacity: 0.2 });
+                polygon.bindPopup(`<b>${h.name}</b><br>${h.description || ''}`);
+                drawnItems.addLayer(polygon);
+
+                const item = document.createElement('div');
+                item.className = 'hotspot-item';
+                // XSS 방지를 위해 textContent로 설정
+                const info = document.createElement('div');
+                info.className = 'hotspot-info';
+                info.innerHTML = `
+                    <div class="hotspot-name"></div>
+                    <div class="hotspot-desc"></div>
+                `;
+                info.querySelector('.hotspot-name').textContent = h.name;
+                info.querySelector('.hotspot-desc').textContent = h.description || '설명 없음';
+
+                const editBtn = document.createElement('button');
+                editBtn.className = 'btn-icon btn-edit';
+                editBtn.textContent = '✏️';
+                editBtn.onclick = () => openModal('edit', h.id, h.name, h.description || '');
+
+                const deleteBtn = document.createElement('button');
+                deleteBtn.className = 'btn-icon btn-delete';
+                deleteBtn.textContent = '✕';
+                deleteBtn.onclick = () => deleteHotspot(h.id);
+
+                item.appendChild(info);
+                item.appendChild(editBtn);
+                item.appendChild(deleteBtn);
+                list.appendChild(item);
+            });
+        }
+
+        async function deleteHotspot(id) {
+            if (!confirm('삭제하시겠습니까?')) return;
+            await fetch(`/api/hotspots/${id}`, { method: 'DELETE' });
+            loadHotspots();
+        }
+
+        loadHotspots();
     </script>
 </body>
 </html>

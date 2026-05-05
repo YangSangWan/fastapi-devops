@@ -38,4 +38,5 @@ jobs:
             docker pull killroaches/fastapi-app:latest
             docker stop fastapi-container || true
             docker rm fastapi-container || true
-            docker run -d -p 8000:8000 --name fastapi-container killroaches/fastapi-app:latest
+            mkdir -p /home/ubuntu/logs
+            docker run -d -p 8000:8000 --env-file ~/.env --restart always -v /home/ubuntu/logs:/app/logs --name fastapi-container killroaches/fastapi-app:latest
