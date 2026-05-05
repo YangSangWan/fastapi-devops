@@ -4,7 +4,7 @@ app = FastAPI()
 
 @app.get("/")
 def read_root():
-    return {"message": "Hello, DevOps!"}
+    return {"message": "Hello, DevOps! CI/CD 자동 배포 성공!"}
 
 @app.get("/health")
 def health_check():
